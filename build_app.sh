@@ -1,150 +1,62 @@
 #!/usr/bin/env bash
-# Build and package MarkdownView SwiftPM macOS app
+# Build a signed, sandboxed application for the host Mac.
 set -euo pipefail
+cd "$(dirname "$0")"
 
-CONFIG="${1:-release}"
-INSTALL="${2:-}"
+CONFIG=release
+INSTALL=false
+for argument in "$@"; do
+    case "$argument" in
+        release|debug) CONFIG="$argument" ;;
+        --install) INSTALL=true ;;
+        *) echo "Usage: $0 [release|debug] [--install]" >&2; exit 2 ;;
+    esac
+done
 
-APP_NAME="MarkdownView"
-APP_BUNDLE="$APP_NAME.app"
-CONTENTS="$APP_BUNDLE/Contents"
-MACOS_DIR="$CONTENTS/MacOS"
-RESOURCES_DIR="$CONTENTS/Resources"
-ENTITLEMENTS_FILE="$(mktemp -t markdownview.entitlements.XXXXXX)"
-trap 'rm -f "$ENTITLEMENTS_FILE"' EXIT
-
-echo "Building $APP_NAME ($CONFIG) for $(uname -m)"
+APP=MarkdownView.app
+plutil -lint Assets/Info.plist Assets/MarkdownView.entitlements
 swift build -c "$CONFIG"
-BINARY_PATH="$(swift build -c "$CONFIG" --show-bin-path)/$APP_NAME"
-test -x "$BINARY_PATH"
+BINARY="$(swift build -c "$CONFIG" --show-bin-path)/MarkdownView"
+test -x "$BINARY"
 
-rm -rf "$APP_BUNDLE"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-cp "$BINARY_PATH" "$MACOS_DIR/$APP_NAME"
+STAGING="$(mktemp -d "$PWD/.build/package.XXXXXX")"
+trap 'rm -rf "$STAGING"' EXIT
+CONTENTS="$STAGING/$APP/Contents"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+cp "$BINARY" "$CONTENTS/MacOS/"
+cp Assets/MarkdownView.icns "$CONTENTS/Resources/"
+cp Assets/Info.plist "$CONTENTS/"
+codesign --force --sign - --entitlements Assets/MarkdownView.entitlements "$STAGING/$APP"
+codesign --verify --strict "$STAGING/$APP"
+lipo -info "$CONTENTS/MacOS/MarkdownView"
 
-echo "Binary architectures:"
-lipo -info "$MACOS_DIR/$APP_NAME"
+# Stage next to the destination so installation is a single filesystem operation.
+publish_bundle() (
+    local directory="$1" target="$1/$APP" stage existing operation=new
+    if [[ -e "$target" || -L "$target" ]]; then
+        existing="$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)"
+        if [[ -L "$target" || "$existing" != "com.bigmac.markdownview" ]]; then
+            echo "Refusing to overwrite an unrelated item at $target" >&2
+            exit 1
+        fi
+        operation=replace
+    fi
+    stage="$(mktemp -d "$directory/.MarkdownView.XXXXXX")"
+    trap 'rm -rf "$stage"' EXIT
+    ditto "$STAGING/$APP" "$stage/$APP"
+    codesign --verify --strict "$stage/$APP"
+    swift - "$stage/$APP" "$target" "$operation" <<'SWIFT'
+import Darwin
+let args = CommandLine.arguments
+let flags = args[3] == "replace" ? RENAME_SWAP : RENAME_EXCL
+if renamex_np(args[1], args[2], UInt32(flags)) != 0 {
+    perror("Could not install MarkdownView")
+    exit(1)
+}
+SWIFT
+    codesign --verify --strict "$target"
+    echo "Created $target"
+)
 
-# Generate Info.plist
-cat > "$CONTENTS/Info.plist" << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key>
-    <string>MarkdownView</string>
-    <key>CFBundleDisplayName</key>
-    <string>MarkdownView</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.bigmac.markdownview</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
-    <key>CFBundleExecutable</key>
-    <string>MarkdownView</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>15.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
-    <key>LSSupportsOpeningDocumentsInPlace</key>
-    <true/>
-    <key>CFBundleDocumentTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Markdown Document</string>
-            <key>CFBundleTypeRole</key>
-            <string>Viewer</string>
-            <key>LSHandlerRank</key>
-            <string>Owner</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>net.daringfireball.markdown</string>
-            </array>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Markdown Plain Text</string>
-            <key>CFBundleTypeRole</key>
-            <string>Viewer</string>
-            <key>LSHandlerRank</key>
-            <string>Default</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>public.plain-text</string>
-            </array>
-            <key>CFBundleTypeExtensions</key>
-            <array>
-                <string>md</string>
-                <string>markdown</string>
-                <string>mdown</string>
-            </array>
-        </dict>
-    </array>
-    <key>UTImportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeIdentifier</key>
-            <string>net.daringfireball.markdown</string>
-            <key>UTTypeDescription</key>
-            <string>Markdown Document</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.plain-text</string>
-                <string>public.text</string>
-            </array>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>md</string>
-                    <string>markdown</string>
-                    <string>mdown</string>
-                </array>
-            </dict>
-        </dict>
-    </array>
-</dict>
-</plist>
-EOF
-
-# Create entitlements
-cat > "$ENTITLEMENTS_FILE" << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.app-sandbox</key>
-    <true/>
-    <key>com.apple.security.files.user-selected.read-write</key>
-    <true/>
-    <key>com.apple.security.files.bookmarks.app-scope</key>
-    <true/>
-</dict>
-</plist>
-EOF
-
-# Clear extended attributes and sign
-xattr -cr "$APP_BUNDLE"
-codesign --force --deep --sign - --entitlements "$ENTITLEMENTS_FILE" "$APP_BUNDLE"
-
-echo "Created: $APP_BUNDLE"
-
-# Install if requested
-if [[ "$INSTALL" == "--install" ]]; then
-    echo "Installing to /Applications/"
-    rm -rf "/Applications/$APP_BUNDLE"
-    cp -R "$APP_BUNDLE" "/Applications/"
-    echo "Installed to /Applications/$APP_BUNDLE"
-    echo ""
-    echo "To set as default Markdown app:"
-    echo "  duti -s com.bigmac.markdownview net.daringfireball.markdown all"
-fi
-
-echo ""
-ls -la "$APP_BUNDLE"
+publish_bundle "$PWD"
+if [[ "$INSTALL" == true ]]; then publish_bundle /Applications; fi
