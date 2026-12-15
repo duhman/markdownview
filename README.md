@@ -1,23 +1,35 @@
 # MarkdownView
 
-Open a local Markdown file on your Mac and start reading. MarkdownView puts the rendered document in a centered, selectable column. Open the outline to jump between sections, or show the source editor beside the preview to make a change.
+MarkdownView is a native, offline Markdown reader for macOS. Open a file to read it in a centered column, jump between headings with the outline, or press **⇧⌘E** to edit the source beside a live preview.
 
-The app uses SwiftUI, AppKit, and Foundation. It has no third-party dependencies and works offline.
+![MarkdownView in dark mode with a rendered checklist, quote, and table on the left and their Markdown source on the right](docs/split-view.png)
+
+Try the [sample field notes](docs/field-notes.md) shown above.
 
 ## Build and open
 
-Use macOS 15 or newer with a macOS SDK and Swift 6.1 or newer.
+Building from source requires macOS 15 or later, the macOS SDK, and Swift 6.1 or later. MarkdownView uses SwiftUI, AppKit, and Foundation with no third-party dependencies.
 
 ```bash
 git clone https://github.com/duhman/markdownview.git
 cd markdownview
 ./build_app.sh release
-open -a "$PWD/MarkdownView.app" README.md
+open -a "$PWD/MarkdownView.app" docs/field-notes.md
 ```
 
-To install in Applications, run `./build_app.sh release --install`. The script builds for the current Mac, signs the sandboxed bundle ad hoc, and verifies the signature before installation. This local build is not notarized for distribution.
+To install in Applications, run `./build_app.sh release --install`. The script builds for your Mac, signs the sandboxed app ad hoc, and verifies the signature. You don’t need an Apple Developer certificate for this local build. The app is not notarized for distribution.
 
-In Finder, use **Open With → MarkdownView** on a `.md`, `.markdown`, or `.mdown` file. The installer leaves your default app preference alone.
+## Open Markdown files in Finder
+
+To open one file, Control-click a `.md`, `.markdown`, or `.mdown` file and choose **Open With → MarkdownView**. Installing the app leaves your existing default in place.
+
+To make MarkdownView the default for `.md` files after installation, follow [Apple’s Finder instructions](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac).
+
+1. Select a `.md` file in Finder and press **⌘I** to open **Get Info**.
+2. Expand **Open with** and choose **MarkdownView** from Applications.
+3. Click **Change All…** and confirm the file types macOS lists.
+
+macOS can group `.md` and `.markdown` together. If another extension still opens in a different app, repeat these steps with a file of that type. To switch back, choose your previous app in step 2.
 
 ## Read and edit
 
