@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct MarkdownViewApp: App {
@@ -10,7 +9,11 @@ struct MarkdownViewApp: App {
                 fileURL: file.fileURL
             )
         }
-        .defaultSize(width: 1200, height: 800)
+        .defaultSize(width: 960, height: 780)
         .windowStyle(.titleBar)
+        .commands {
+            SidebarCommands()
+            ReaderCommands()
+        }
     }
 }

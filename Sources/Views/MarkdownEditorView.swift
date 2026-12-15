@@ -1,101 +1,69 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 struct MarkdownEditorView: NSViewRepresentable {
     @Binding var text: String
-    
+    let navigation: ReaderNavigation
+    let pointSize: CGFloat
+
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.autohidesScrollers = true
-        scrollView.borderType = .noBorder
-        
-        let textView = NSTextView()
-        textView.isRichText = false
-        textView.usesFontPanel = false
-        textView.usesInspectorBar = false
-        textView.isContinuousSpellCheckingEnabled = false
-        textView.isGrammarCheckingEnabled = false
-        textView.isAutomaticSpellingCorrectionEnabled = false
-        textView.smartInsertDeleteEnabled = false
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
-        textView.isAutomaticLinkDetectionEnabled = false
-        textView.isAutomaticDataDetectionEnabled = false
-        textView.allowsUndo = true
-        textView.usesFindBar = true
-        
-        // Use monospace font optimized for markdown/code
-        textView.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        textView.textColor = NSColor.labelColor
-        textView.backgroundColor = NSColor.textBackgroundColor
-        textView.insertionPointColor = NSColor.labelColor
-        
-        // Configure text container
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.heightTracksTextView = false
-        textView.textContainer?.containerSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        
-        // Set up the text storage
-        textView.string = text
-        textView.delegate = context.coordinator
-        
-        // Layout
-        textView.minSize = NSSize(width: 0, height: 0)
-        textView.maxSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        
-        scrollView.documentView = textView
-        
-        // Store reference for updates
-        context.coordinator.textView = textView
-        
-        return scrollView
+        let scroll = navigation.editorPane ?? makeEditor()
+        navigation.editorPane = scroll
+        let view = navigation.editor
+        view?.delegate = context.coordinator
+        Task { @MainActor [weak view] in view?.window?.makeFirstResponder(view) }
+        return scroll
     }
-    
-    func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? NSTextView else { return }
-        
-        // Only update if text actually changed (avoid cursor jumping)
-        if textView.string != text {
-            let selectedRange = textView.selectedRange()
-            textView.string = text
-            
-            // Restore selection if valid
-            let length = text.utf16.count
-            if length >= 0 {
-                let clampedLocation = min(selectedRange.location, length)
-                let clampedLength = min(selectedRange.length, max(0, length - clampedLocation))
-                textView.setSelectedRange(NSRange(location: clampedLocation, length: clampedLength))
-            }
+
+    private func makeEditor() -> NSScrollView {
+        let view = NSTextView()
+        view.isRichText = false
+        view.usesFontPanel = false
+        view.usesInspectorBar = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.isGrammarCheckingEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.smartInsertDeleteEnabled = false
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        view.allowsUndo = true
+        view.usesFindBar = true
+        view.textColor = .textColor
+        view.backgroundColor = .textBackgroundColor
+        view.insertionPointColor = .textColor
+        view.textContainerInset = NSSize(width: 20, height: 30)
+        view.setAccessibilityLabel("Markdown source")
+        view.string = text
+        return view.wrappingScrollView()
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView else { return }
+        context.coordinator.text = $text
+        let fontSize = max(12, pointSize - 2)
+        if view.font?.pointSize != fontSize {
+            view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
+        if view.string != text {
+            let selection = view.selectedRange()
+            view.string = text
+            view.setSelectedRange(selection.clamped(toLength: text.utf16.count))
         }
     }
-    
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-    
-    class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: MarkdownEditorView
-        weak var textView: NSTextView?
-        
-        init(_ parent: MarkdownEditorView) {
-            self.parent = parent
-        }
-        
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) { self.text = text }
+
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            parent.text = textView.string
+            guard let view = notification.object as? NSTextView else { return }
+            text.wrappedValue = view.string
         }
     }
 }

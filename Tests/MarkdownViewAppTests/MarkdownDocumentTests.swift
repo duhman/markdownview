@@ -1,6 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 import XCTest
+
 @testable import MarkdownViewApp
 
 final class MarkdownDocumentTests: XCTestCase {
@@ -18,14 +19,14 @@ final class MarkdownDocumentTests: XCTestCase {
 
     func testReadWriteRoundTripPreservesMarkdownText() throws {
         let source = """
-        # Notes
+            # Notes
 
-        ![diagram](./assets/diagram.png)
+            ![diagram](./assets/diagram.png)
 
-        | Task | Status |
-        | ---- | ------ |
-        | ship | done   |
-        """
+            | Task | Status |
+            | ---- | ------ |
+            | ship | done   |
+            """
 
         let data = Data(source.utf8)
         let document = try MarkdownDocument(file: FileWrapper(regularFileWithContents: data))
