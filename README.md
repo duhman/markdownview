@@ -1,231 +1,75 @@
 # MarkdownView
 
-A personal, native macOS viewer for local Markdown files. Built with SwiftUI and AppKit — open a `.md` file and read the rendered preview. No Electron, no bloat.
+Open a local Markdown file on your Mac and start reading. MarkdownView puts the rendered document in a centered, selectable column. Open the outline to jump between sections, or show the source editor beside the preview to make a change.
 
-## Features
+The app uses SwiftUI, AppKit, and Foundation. It has no third-party dependencies and works offline.
 
-- **Viewer-first**: Opening a file shows the rendered preview; the source editor is hidden until you toggle it
-- **Native Document Architecture**: DocumentGroup with FileDocument for standard open/save via the File menu
-- **GFM tables and images**: Relative images resolve from the file's directory via `baseURL`
-- **Debounced preview**: Preview updates after a short idle delay while you edit
-- **Optional editor**: Toggle the plain-text editor pane when you need to tweak source
-- **Preview size limit**: Full markdown rendering up to ~1 MB; larger files use faster inline-only parsing (see Markdown Compatibility)
-- **Zero dependencies**: Pure Apple frameworks (SwiftUI, AppKit, Foundation)
-- **File associations**: Native support for `.md`, `.markdown`, `.mdown` extensions
-- **Dark mode**: Automatic system appearance support
+## Build and open
 
-## Quick Start
+Use macOS 15 or newer with a macOS SDK and Swift 6.1 or newer.
 
 ```bash
-# Clone the repository
 git clone https://github.com/duhman/markdownview.git
 cd markdownview
-
-# Build the app
-./build_app.sh
-
-# Or build and install in one command
-./build_app.sh release --install
-
-# Launch MarkdownView
-open MarkdownView.app
+./build_app.sh release
+open -a "$PWD/MarkdownView.app" README.md
 ```
 
-## Requirements
+To install in Applications, run `./build_app.sh release --install`. The script builds for the current Mac, signs the sandboxed bundle ad hoc, and verifies the signature before installation. This local build is not notarized for distribution.
 
-- **macOS**: 15.0+ (Sequoia)
-- **Swift**: 6.1+
-- **Xcode**: 16.0+ (Command Line Tools)
+In Finder, use **Open With → MarkdownView** on a `.md`, `.markdown`, or `.mdown` file. The installer leaves your default app preference alone.
 
-## Building from Source
+## Read and edit
 
-### One-Command Build
+| Action | Shortcut |
+| --- | --- |
+| Open a file | ⌘O |
+| Create a document with the editor focused | ⌘N |
+| Show or hide the outline | ⌃⌘S |
+| Find in the active pane | ⌘F |
+| Next or previous match | ⌘G or ⇧⌘G |
+| Increase or decrease text size | ⌘+ or ⌘− |
+| Reset to 17 points | ⌘0 |
+| Show or hide the source editor | ⇧⌘E |
+| Save | ⌘S |
+
+The outline follows the current section. For documents with more than ten headings, type in **Filter Headings** to narrow the list. You can also follow [links to headings](#build-and-open) inside a document. The reader exposes headings to the accessibility rotor.
+
+Text size is shared across windows. The preview stays in place while you type and refreshes after a short pause. Hiding the source pane preserves the insertion point and undo history.
+
+## Markdown support
+
+The preview formats headings, paragraphs, links, lists, task markers, quotes, code, emphasis, strikethrough, and pipe tables. Task markers are read-only in the preview. Edit the source to change them. If a table is too wide for the pane, each row becomes a list of labeled values. Exceptionally large tables show the original source to bound layout work.
+
+MarkdownView reads and saves UTF-8. It preserves an existing byte order mark and rejects invalid UTF-8 to avoid silently replacing text. The preview mode depends on the size of the source text.
+
+| UTF-8 size | Preview |
+| --- | --- |
+| Through 1,000,000 bytes | Full formatting, heading outline, and local images |
+| 1,000,001 through 4,000,000 bytes | Inline formatting with the original line breaks and visible block syntax |
+| Over 4,000,000 bytes | Original Markdown in a monospaced font |
+
+Find, text selection, and source editing work in all three modes. Preview formatting never changes the saved source.
+
+## Images and links
+
+Opening a document grants access to that file. If its local images need additional access, click **Choose Folder** and select the folder containing the Markdown file. The grant is for the current session. A link to a neighboring Markdown document may also ask you to select the file.
+
+Relative images must resolve inside the document’s folder. The reader downsamples up to 12 raster images per preview and scales them to fit the pane. Supported formats include PNG, JPEG, GIF, HEIC, HEIF, WebP, TIFF, and BMP. Missing and unsupported images keep their text labels.
+
+Remote images appear as links and are never downloaded by the preview. Web and email links open in the system handler when you follow them.
+
+## Development
 
 ```bash
-./build_app.sh
-```
-
-This creates `MarkdownView.app` in the project directory, ready to use.
-
-### Build and Install
-
-```bash
-./build_app.sh release --install
-```
-
-This builds a release version and copies it to `/Applications/`.
-
-### Manual Build
-
-```bash
-# Development build
-swift build
-
-# Release build
-swift build -c release
-
-# Run directly (for testing)
-swift run
-```
-
-## Testing
-
-```bash
-# Run all tests
 swift test
-
-# Run preview-specific tests
-swift test --filter MarkdownPreviewStateTests
+swift test -c release
+xcrun swift-format lint --strict --recursive Sources Tests
+swift build -c release
+./build_app.sh release
+codesign --verify --strict MarkdownView.app
 ```
 
-## Setting as Default Markdown App
+The tests cover file round trips, rendering, local image access, accessibility, reading position, and cancellation of obsolete preview work. To check sandbox prompts and Finder integration, open the signed app bundle.
 
-### Option 1: Right-Click (Per File)
-1. Right-click any Markdown file (`.md`, `.markdown`, `.mdown`)
-2. Select **Get Info** (⌘+I)
-3. Under **Open with:**, select **MarkdownView**
-4. Click **Change All...** to apply to all Markdown files
-
-### Option 2: Command Line (All Markdown Files)
-```bash
-# Install duti if not already installed
-brew install duti
-
-# Set MarkdownView as default for all Markdown files
-duti -s com.bigmac.markdownview net.daringfireball.markdown all
-```
-
-## Architecture
-
-### Design Decisions
-
-| Component | Technology | Rationale |
-|-----------|-----------|-----------|
-| **Build System** | Swift Package Manager | No Xcode project, CI/CD friendly, reproducible builds |
-| **UI Framework** | SwiftUI + DocumentGroup | Native document-based architecture, modern declarative UI |
-| **Text Engine** | NSTextView via NSViewRepresentable | Optional editor pane for source editing |
-| **Preview Engine** | `MarkdownPreviewState` + `AttributedString` Markdown | Debounced full-markdown parsing with relative URL resolution |
-| **Document Model** | FileDocument | SwiftUI's native document protocol, automatic save/open |
-| **Layout** | HSplitView | Preview by default; optional editor pane |
-
-### Project Structure
-
-```
-markdownview/
-├── Package.swift                    # Swift Package Manager manifest
-├── build_app.sh                     # App bundling & installation script
-├── README.md                        # This file
-├── .gitignore                       # Git ignore rules
-├── Sources/
-│   ├── MarkdownViewApp/
-│   │   ├── MarkdownViewApp.swift    # @main App entry point
-│   │   └── MarkdownDocument.swift   # FileDocument implementation
-│   └── Views/
-│       ├── ContentView.swift        # Viewer-first split view
-│       ├── MarkdownEditorView.swift # Optional NSTextView editor pane
-│       ├── MarkdownPreviewState.swift # Debounced parser + render logic
-│       └── MarkdownPreviewView.swift # Preview UI + status banners
-├── Tests/
-│   └── MarkdownViewAppTests/
-│       ├── MarkdownDocumentTests.swift
-│       └── MarkdownPreviewStateTests.swift
-└── MarkdownView.app                 # Built app bundle
-```
-
-### Markdown Compatibility
-
-- Markdown parsing uses Apple Foundation `AttributedString` Markdown APIs (full syntax by default).
-- Relative image and link URLs resolve against the opened file's directory.
-- Very large files (>1 MB UTF-8) fall back to inline-only parsing to keep preview responsive; tables may not render in that mode.
-- Plain-text fallback is reserved for parse failures, not for documents containing tables or images.
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| `⌘+O` | Open Markdown file |
-| `⌘+S` | Save document (File menu) |
-| `⌘+W` | Close window |
-| `⌘+Q` | Quit app |
-| `⌘+N` | New document |
-| Toolbar Editor Icon | Toggle source editor pane |
-
-## Distribution
-
-### Local Installation
-
-```bash
-# Build and install to Applications
-./build_app.sh release --install
-
-# Or manually copy
-cp -R MarkdownView.app /Applications/
-
-# Or create symlink
-ln -s $(pwd)/MarkdownView.app /Applications/MarkdownView.app
-```
-
-### Sharing the App
-
-The built `MarkdownView.app` is self-contained and can be:
-- Copied to other Macs running macOS 15+
-- Shared via AirDrop, Dropbox, etc.
-- Installed by simply dragging to `/Applications`
-
-**Note**: Since the app is ad-hoc signed, users may need to:
-1. Right-click the app and select **Open** (first launch only)
-2. Or run: `xattr -cr MarkdownView.app` to remove quarantine
-
-## Troubleshooting
-
-### App Won't Open
-
-```bash
-# Remove quarantine attribute
-xattr -cr MarkdownView.app
-
-# Or allow in System Settings > Privacy & Security
-```
-
-### Markdown Files Not Opening
-
-1. Rebuild the app bundle so `Info.plist` document types and entitlements are applied: `./build_app.sh release --install`
-2. Relaunch MarkdownView after install (LaunchServices caches handler metadata)
-3. Check **System Settings > Privacy & Security > Files and Folders** if a specific folder still blocks access
-4. Use **Open With > MarkdownView** once if the file’s type is `public.plain-text` rather than `net.daringfireball.markdown`
-
-Double-click and **File > Open** both grant sandbox access via `com.apple.security.files.user-selected.read-write`; the bundled app declares handlers for `net.daringfireball.markdown` and extension-scoped `public.plain-text`.
-
-### Preview Looks Unexpected
-
-1. Confirm you are running the latest installed app at `/Applications/MarkdownView.app`
-2. Rebuild and reinstall: `./build_app.sh release --install`
-3. Relaunch the app after install to refresh LaunchServices cache
-4. Run `swift test --filter MarkdownPreviewStateTests` to verify preview pipeline checks
-
-### Build Errors
-
-```bash
-# Clean build
-swift package clean
-rm -rf .build/
-
-# Rebuild
-./build_app.sh
-```
-
-## License
-
-MIT License - See [LICENSE](LICENSE) file for details.
-
-This is a personal project by [@duhman](https://github.com/duhman).
-
-## Acknowledgments
-
-- Built with Apple's [AppKit](https://developer.apple.com/documentation/appkit) and [SwiftUI](https://developer.apple.com/documentation/swiftui) frameworks
-- Uses native NSTextView for the optional source editor
-- Inspired by the macOS document-based app paradigm
-
----
-
-**Made with ❤️ for macOS** — Fast, native, no Electron, no bloat.
+[MIT license](LICENSE)

@@ -3,35 +3,42 @@ import UniformTypeIdentifiers
 
 struct MarkdownDocument: FileDocument {
     var text: String
-    
+    private var hasByteOrderMark = false
+
     private static let markdownType = UTType(importedAs: "net.daringfireball.markdown")
-    
-    static var readableContentTypes: [UTType] {
-        [markdownType, .plainText, .text]
-    }
-    
-    static var writableContentTypes: [UTType] {
-        [markdownType, .plainText, .text]
-    }
-    
+    private static let utf8BOM = Data([0xEF, 0xBB, 0xBF])
+
+    static var readableContentTypes: [UTType] { [markdownType, .plainText, .text] }
+    static var writableContentTypes: [UTType] { readableContentTypes }
+
     init(text: String = "") {
         self.text = text
     }
-    
+
     init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else {
+        try self.init(file: configuration.file)
+    }
+
+    init(file: FileWrapper) throws {
+        guard file.isRegularFile, let data = file.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        if let string = String(data: data, encoding: .utf8) {
-            self.text = string
-        } else {
-            // Lossy fallback avoids hard-failing on invalid UTF-8.
-            self.text = String(decoding: data, as: UTF8.self)
+        // Keep a UTF-8 signature out of the first heading, but preserve it on save.
+        hasByteOrderMark = data.starts(with: Self.utf8BOM)
+        let bytes = hasByteOrderMark ? data.dropFirst(Self.utf8BOM.count) : data
+        guard let decoded = String(data: bytes, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
         }
+        text = decoded
     }
-    
+
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let data = text.data(using: .utf8) ?? Data()
+        fileWrapper()
+    }
+
+    func fileWrapper() -> FileWrapper {
+        var data = hasByteOrderMark ? Self.utf8BOM : Data()
+        data.append(contentsOf: text.utf8)
         return FileWrapper(regularFileWithContents: data)
     }
 }

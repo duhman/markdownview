@@ -1,299 +1,85 @@
-import Foundation
+import AppKit
+import Synchronization
 import XCTest
+
 @testable import MarkdownViewApp
 
+@MainActor
 final class MarkdownPreviewStateTests: XCTestCase {
-    @MainActor
-    func testParsesMarkdownWithAppleRendererBehavior() async throws {
-        let markdown = """
-        # Heading
+    func testFirstLoadSkipsDebounceAndEditsKeepPreviousPreview() async throws {
+        let state = MarkdownPreviewState(debounce: .seconds(60))
+        state.scheduleParse(text: "# Original", baseURL: nil)
+        try await wait { !state.isParsing }
+        let original = try XCTUnwrap(state.preview)
+        XCTAssertEqual(original.headings.first?.title, "Original")
 
-        - Item 1
-        - Item 2
-
-        | A | B |
-        | - | - |
-        | 1 | 2 |
-
-        ```swift
-        let x = 1
-        ```
-
-        [Example](https://example.com)
-        """
-
-        let state = MarkdownPreviewState(debounceNanoseconds: 0)
-        state.scheduleParse(text: markdown, baseURL: nil)
-
-        let finalState = await waitForState(in: state) {
-            if case .rendered = $0 {
-                return true
-            }
-            return false
-        }
-
-        guard case let .rendered(attributed, diagnostics) = finalState else {
-            return XCTFail("Expected rendered markdown state.")
-        }
-
-        XCTAssertTrue(diagnostics.containsTableSyntax)
-        XCTAssertFalse(diagnostics.containsImageSyntax)
-
-        let visibleText = String(attributed.characters)
-        XCTAssertTrue(visibleText.contains("Heading"))
-        XCTAssertFalse(visibleText.contains("# Heading"))
-        XCTAssertTrue(visibleText.contains("Item 1"))
-        XCTAssertTrue(visibleText.contains("let x = 1"))
-        XCTAssertTrue(visibleText.contains("Example"))
-
-        let nsAttributed = NSAttributedString(attributed)
-        var foundLink = false
-        nsAttributed.enumerateAttribute(
-            NSAttributedString.Key("NSLink"),
-            in: NSRange(location: 0, length: nsAttributed.length),
-            options: []
-        ) { value, _, stop in
-            guard let value else { return }
-            if String(describing: value).contains("https://example.com") {
-                foundLink = true
-                stop.pointee = true
-            }
-        }
-        XCTAssertTrue(foundLink)
+        state.scheduleParse(text: "# Changed", baseURL: nil)
+        XCTAssertTrue(state.isParsing)
+        XCTAssertTrue(original.text === state.preview?.text)
+        state.cancel()
+        XCTAssertFalse(state.isParsing)
+        state.scheduleParse(text: "# Reopened", baseURL: nil)
+        try await wait { !state.isParsing }
+        XCTAssertEqual(state.preview?.headings.first?.title, "Reopened")
     }
 
-    @MainActor
-    func testImagesAndTablesRenderWithoutPlainTextFallback() async throws {
-        let markdown = """
-        ![Logo](./logo.png)
-
-        | Col A | Col B |
-        | ----- | ----- |
-        | one   | two   |
-        """
-
-        let state = MarkdownPreviewState(debounceNanoseconds: 0)
-        let baseURL = URL(fileURLWithPath: "/tmp/markdown-preview-tests")
-        state.scheduleParse(text: markdown, baseURL: baseURL)
-
-        let finalState = await waitForState(in: state) {
-            if case .rendered = $0 {
-                return true
-            }
-            return false
+    func testDebounceCoalescesEdits() async throws {
+        let calls = Mutex<[String]>([])
+        let state = MarkdownPreviewState(debounce: .milliseconds(20)) { text, _, _, _ in
+            calls.withLock { $0.append(text) }
+            return MarkdownPreview(text: NSAttributedString(string: text))
         }
-
-        guard case let .rendered(attributed, diagnostics) = finalState else {
-            return XCTFail("Expected rendered markdown state, not plain-text fallback.")
-        }
-
-        XCTAssertTrue(diagnostics.containsImageSyntax)
-        XCTAssertTrue(diagnostics.containsTableSyntax)
-
-        let visibleText = String(attributed.characters)
-        XCTAssertTrue(visibleText.contains("one"))
-        XCTAssertTrue(visibleText.contains("two"))
-        XCTAssertFalse(visibleText.contains("| Col A | Col B |"))
-
-        let urlValues = collectedMarkdownURLValues(attributed)
-        XCTAssertTrue(urlValues.contains { $0.contains("logo.png") })
-        XCTAssertTrue(urlValues.contains { $0.contains("file:///tmp/markdown-preview-tests") })
+        state.scheduleParse(text: "initial", baseURL: nil)
+        try await wait { !state.isParsing }
+        for text in ["one", "two", "three"] { state.scheduleParse(text: text, baseURL: nil) }
+        try await wait { !state.isParsing }
+        XCTAssertEqual(calls.withLock { $0 }, ["initial", "three"])
+        XCTAssertEqual(state.preview?.text.string, "three")
     }
 
-    @MainActor
-    func testResolvesRelativeURLsWhenBaseURLProvided() async throws {
-        let markdown = "[Doc](./README.md)\n![Img](./preview.png)"
-
-        let withoutBaseURL = MarkdownPreviewState(debounceNanoseconds: 0)
-        withoutBaseURL.scheduleParse(text: markdown, baseURL: nil)
-        let withoutState = await waitForState(in: withoutBaseURL) {
-            if case .rendered = $0 {
-                return true
-            }
-            return false
+    func testObsoleteWorkNeverOverlapsOrPublishes() async throws {
+        let calls = Mutex<[String]>([])
+        let finish = DispatchSemaphore(value: 0)
+        let state = MarkdownPreviewState(debounce: .zero) { text, _, _, _ in
+            calls.withLock { $0.append(text) }
+            if text == "slow" { _ = finish.wait(timeout: .now() + 5) }
+            return MarkdownPreview(text: NSAttributedString(string: text))
         }
-
-        let withBaseURL = MarkdownPreviewState(debounceNanoseconds: 0)
-        let baseURL = URL(fileURLWithPath: "/tmp/markdown-preview-tests")
-        withBaseURL.scheduleParse(text: markdown, baseURL: baseURL)
-        let withState = await waitForState(in: withBaseURL) {
-            if case .rendered = $0 {
-                return true
-            }
-            return false
-        }
-
-        guard case let .rendered(withoutAttributed, _) = withoutState else {
-            return XCTFail("Expected rendered state without baseURL.")
-        }
-        guard case let .rendered(withAttributed, _) = withState else {
-            return XCTFail("Expected rendered state with baseURL.")
-        }
-
-        let withoutValues = collectedMarkdownURLValues(withoutAttributed)
-        let withValues = collectedMarkdownURLValues(withAttributed)
-
-        XCTAssertTrue(withoutValues.contains { $0.contains("./README.md") })
-        XCTAssertTrue(withoutValues.contains { $0.contains("./preview.png") })
-
-        XCTAssertTrue(withValues.contains { $0.contains("file:///tmp/markdown-preview-tests") })
-    }
-
-    @MainActor
-    func testDebounceAndCancellationApplyOnlyLatestResult() async throws {
-        let state = MarkdownPreviewState(
-            debounceNanoseconds: 20_000_000,
-            parser: { text, _ in
-                Thread.sleep(forTimeInterval: 0.01)
-                return .rendered(AttributedString(text), .none)
-            }
-        )
-
-        state.scheduleParse(text: "one", baseURL: nil)
-        try await Task.sleep(nanoseconds: 5_000_000)
-        state.scheduleParse(text: "two", baseURL: nil)
-        try await Task.sleep(nanoseconds: 5_000_000)
-        state.scheduleParse(text: "three", baseURL: nil)
-
-        let finalState = await waitForState(in: state) {
-            guard case let .rendered(attributed, _) = $0 else {
-                return false
-            }
-            return String(attributed.characters) == "three"
-        }
-
-        guard case let .rendered(attributed, _) = finalState else {
-            return XCTFail("Expected rendered state.")
-        }
-        XCTAssertEqual(String(attributed.characters), "three")
-    }
-
-    @MainActor
-    func testStaleParseResultCannotOverwriteNewerRevision() async throws {
-        let state = MarkdownPreviewState(
-            debounceNanoseconds: 0,
-            parser: { text, _ in
-                if text == "slow" {
-                    Thread.sleep(forTimeInterval: 0.08)
-                } else {
-                    Thread.sleep(forTimeInterval: 0.01)
-                }
-                return .rendered(AttributedString(text), .none)
-            }
-        )
-
         state.scheduleParse(text: "slow", baseURL: nil)
-        try await Task.sleep(nanoseconds: 1_000_000)
-        state.scheduleParse(text: "fast", baseURL: nil)
+        try await wait { calls.withLock { !$0.isEmpty } }
+        for number in 1...8 {
+            state.scheduleParse(text: "\(number)", baseURL: nil)
+            await Task.yield()
+        }
+        XCTAssertNil(state.preview)
+        XCTAssertEqual(calls.withLock { $0 }, ["slow"])
+        finish.signal()
+        try await wait { !state.isParsing }
+        XCTAssertEqual(state.preview?.text.string, "8")
+        XCTAssertEqual(calls.withLock { $0 }, ["slow", "8"])
+    }
 
-        let finalState = await waitForState(in: state) {
-            guard case let .rendered(attributed, _) = $0 else {
-                return false
+    func testLargeMarkdownActuallyFinishesWithAllSections() async throws {
+        let sample =
+            "# Section\n\nThis is **bold** text with `code` and a [link](https://example.com).\n\n"
+            + "- Item A\n- Item B\n\n"
+        let state = MarkdownPreviewState()
+        state.scheduleParse(text: String(repeating: sample, count: 4_000) + "# End", baseURL: nil)
+        try await wait(timeout: .seconds(20)) { !state.isParsing }
+        let preview = try XCTUnwrap(state.preview)
+        XCTAssertEqual(preview.mode, .formatted)
+        XCTAssertEqual(preview.headings.count, 4_001)
+        XCTAssertEqual(preview.headings.last?.title, "End")
+    }
+
+    private func wait(timeout: Duration = .seconds(5), until condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while !condition() {
+            if ContinuousClock.now >= deadline {
+                XCTFail("Timed out waiting for the preview state")
+                return
             }
-            return String(attributed.characters) == "fast"
+            try await Task.sleep(for: .milliseconds(5))
         }
-
-        guard case let .rendered(attributed, _) = finalState else {
-            return XCTFail("Expected rendered state.")
-        }
-        XCTAssertEqual(String(attributed.characters), "fast")
-    }
-
-    @MainActor
-    func testLargeMarkdownParseCompletes() async throws {
-        let paragraph = """
-        # Header
-
-        This is **bold** text with `code` and a [link](https://example.com).
-
-        - Item A
-        - Item B
-
-        """
-
-        var markdown = ""
-        while markdown.utf8.count < 400_000 {
-            markdown += paragraph
-        }
-
-        let state = MarkdownPreviewState(debounceNanoseconds: 0)
-        let start = Date()
-        state.scheduleParse(text: markdown, baseURL: nil)
-
-        _ = await waitForState(in: state) {
-            if case .rendered = $0 {
-                return true
-            }
-            return false
-        }
-
-        let elapsed = Date().timeIntervalSince(start)
-        XCTAssertLessThan(elapsed, 20.0)
-    }
-
-    func testCollapsedLayoutGuardDetectsSevereLineBreakLoss() {
-        XCTAssertTrue(
-            MarkdownPreviewState.shouldFallbackForCollapsedLayout(
-                sourceLineBreakCount: 20,
-                renderedLineBreakCount: 0
-            )
-        )
-        XCTAssertTrue(
-            MarkdownPreviewState.shouldFallbackForCollapsedLayout(
-                sourceLineBreakCount: 20,
-                renderedLineBreakCount: 4
-            )
-        )
-    }
-
-    func testCollapsedLayoutGuardAllowsSmallOrPreservedDocuments() {
-        XCTAssertFalse(
-            MarkdownPreviewState.shouldFallbackForCollapsedLayout(
-                sourceLineBreakCount: 2,
-                renderedLineBreakCount: 0
-            )
-        )
-        XCTAssertFalse(
-            MarkdownPreviewState.shouldFallbackForCollapsedLayout(
-                sourceLineBreakCount: 20,
-                renderedLineBreakCount: 20
-            )
-        )
-    }
-
-    @MainActor
-    private func waitForState(
-        in state: MarkdownPreviewState,
-        timeout: TimeInterval = 5.0,
-        predicate: @escaping (PreviewRenderState) -> Bool
-    ) async -> PreviewRenderState {
-        let timeoutAt = Date().addingTimeInterval(timeout)
-        while Date() < timeoutAt {
-            let snapshot = state.renderState
-            if predicate(snapshot) {
-                return snapshot
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return state.renderState
-    }
-
-    private func collectedMarkdownURLValues(_ attributed: AttributedString) -> [String] {
-        let nsAttributed = NSAttributedString(attributed)
-        var collected: [String] = []
-
-        let keys = [NSAttributedString.Key("NSLink"), NSAttributedString.Key("NSImageURL")]
-        for key in keys {
-            nsAttributed.enumerateAttribute(
-                key,
-                in: NSRange(location: 0, length: nsAttributed.length),
-                options: []
-            ) { value, _, _ in
-                guard let value else { return }
-                collected.append(String(describing: value))
-            }
-        }
-
-        return collected
     }
 }

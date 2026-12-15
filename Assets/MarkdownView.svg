@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ground" x1="110" y1="70" x2="900" y2="960" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0A5061"/>
+      <stop offset="1" stop-color="#063541"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="326" y1="172" x2="730" y2="845" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFDF6"/>
+      <stop offset="1" stop-color="#E7EBE6"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="698" y1="172" x2="698" y2="310" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C5D3D0"/>
+      <stop offset="1" stop-color="#E7EBE6"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="590" y1="600" x2="590" y2="782" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#14BFC4"/>
+      <stop offset="1" stop-color="#0A90AE"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-15%" width="150%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
+      <feOffset dx="0" dy="28" result="offsetblur"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="72" y="72" width="880" height="880" rx="214" fill="url(#ground)"/>
+  <path d="M194 744C305 864 430 894 586 859C738 825 822 734 854 606C826 774 718 880 560 910C393 941 264 880 194 744Z" fill="#0E6371" opacity=".55"/>
+  <g filter="url(#shadow)">
+    <path d="M298 173H636L728 265V783C728 820 698 850 661 850H298C261 850 231 820 231 783V240C231 203 261 173 298 173Z" fill="url(#paper)"/>
+    <path d="M636 173V246C636 256 644 265 654 265H728Z" fill="url(#fold)"/>
+    <path d="M636 173L728 265H654C644 265 636 256 636 246Z" fill="#F7FAF6"/>
+  </g>
+  <path d="M316 415V293H357L402 371L447 293H488V415H452V351L419 415H385L352 351V415Z" fill="#123443"/>
+  <rect x="316" y="460" width="328" height="18" rx="9" fill="#C5D1CF"/>
+  <rect x="316" y="504" width="270" height="18" rx="9" fill="#D8E0DD"/>
+  <path d="M608 590C620 590 630 600 630 612V677H663C681 677 690 699 677 712L608 781C599 790 585 790 576 781L507 712C494 699 503 677 521 677H554V612C554 600 564 590 576 590Z" fill="url(#arrow)"/>
+  <path d="M576 611H608C620 611 630 601 630 589C630 577 620 567 608 567H576C564 567 554 577 554 589C554 601 564 611 576 611Z" fill="#22CDD0" opacity=".32"/>
+</svg>
