@@ -21,7 +21,7 @@ struct ParseDiagnostics: Equatable {
 @MainActor
 final class MarkdownPreviewState: ObservableObject {
     private static let defaultDebounceNanoseconds: UInt64 = 250_000_000
-    private static let largeDocumentUTF8Threshold = 1_000_000
+    nonisolated private static let largeDocumentUTF8Threshold = 1_000_000
 
     typealias Parser = @Sendable (_ text: String, _ baseURL: URL?) -> PreviewRenderState
 

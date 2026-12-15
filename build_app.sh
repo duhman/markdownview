@@ -6,12 +6,6 @@ CONFIG="${1:-release}"
 INSTALL="${2:-}"
 
 APP_NAME="MarkdownView"
-BUNDLE_ID="com.bigmac.markdownview"
-MACOS_MIN_VERSION="15.0"
-ARCHES="$(uname -m)"
-VERSION="1.0.0"
-BUILD_NUMBER="1"
-
 APP_BUNDLE="$APP_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
@@ -19,38 +13,17 @@ RESOURCES_DIR="$CONTENTS/Resources"
 ENTITLEMENTS_FILE="$(mktemp -t markdownview.entitlements.XXXXXX)"
 trap 'rm -f "$ENTITLEMENTS_FILE"' EXIT
 
-echo "Building $APP_NAME ($CONFIG) for: $ARCHES"
+echo "Building $APP_NAME ($CONFIG) for $(uname -m)"
+swift build -c "$CONFIG"
+BINARY_PATH="$(swift build -c "$CONFIG" --show-bin-path)/$APP_NAME"
+test -x "$BINARY_PATH"
 
-# Build for each architecture
-for arch in $ARCHES; do
-    echo "swift build --arch $arch -c $CONFIG"
-    swift build --arch "$arch" -c "$CONFIG"
-done
-
-# Clean and create bundle structure
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-
-# Find and copy binary
-ARCH_ARRAY=($ARCHES)
-if [[ ${#ARCH_ARRAY[@]} -eq 1 ]]; then
-    BINARY_PATH=".build/${ARCH_ARRAY[0]}-apple-macosx/$CONFIG/$APP_NAME"
-    cp "$BINARY_PATH" "$MACOS_DIR/$APP_NAME"
-else
-    LIPO_INPUTS=()
-    for arch in $ARCHES; do
-        LIPO_INPUTS+=(".build/${arch}-apple-macosx/$CONFIG/$APP_NAME")
-    done
-    echo "Creating universal binary"
-    lipo -create "${LIPO_INPUTS[@]}" -output "$MACOS_DIR/$APP_NAME"
-fi
+cp "$BINARY_PATH" "$MACOS_DIR/$APP_NAME"
 
 echo "Binary architectures:"
 lipo -info "$MACOS_DIR/$APP_NAME"
-
-# Get git commit for build metadata
-GIT_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
 # Generate Info.plist
 cat > "$CONTENTS/Info.plist" << 'EOF'

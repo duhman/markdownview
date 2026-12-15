@@ -1,3 +1,4 @@
+import Foundation
 import UniformTypeIdentifiers
 import XCTest
 @testable import MarkdownViewApp
@@ -26,26 +27,32 @@ final class MarkdownDocumentTests: XCTestCase {
         | ship | done   |
         """
 
-        let data = try source.data(using: .utf8).unwrap()
-        let readConfig = FileDocument.ReadConfiguration(
-            file: .init(regularFileWithContents: data),
-            contentType: UTType(importedAs: "net.daringfireball.markdown")
-        )
-
-        let document = try MarkdownDocument(configuration: readConfig)
+        let data = Data(source.utf8)
+        let document = try MarkdownDocument(file: FileWrapper(regularFileWithContents: data))
         XCTAssertEqual(document.text, source)
-
-        let wrapper = try document.fileWrapper(configuration: .init(contentType: readConfig.contentType))
-        let roundTrip = String(data: wrapper.regularFileContents ?? Data(), encoding: .utf8)
-        XCTAssertEqual(roundTrip, source)
+        XCTAssertEqual(document.fileWrapper().regularFileContents, data)
     }
-}
 
-private extension Optional where Wrapped == Data {
-    func unwrap() throws -> Data {
-        guard let self else {
-            throw NSError(domain: "MarkdownDocumentTests", code: 1)
+    func testPreservesBOMLineEndingsAndUnicodeAcrossEdits() throws {
+        let source = "# Café 📝\r\n\r\nA\u{030A}\r\n"
+        let data = Data(("\u{FEFF}" + source).utf8)
+        var document = try MarkdownDocument(file: FileWrapper(regularFileWithContents: data))
+        XCTAssertEqual(document.text, source)
+        document.text += "New"
+        XCTAssertEqual(document.fileWrapper().regularFileContents, data + Data("New".utf8))
+    }
+
+    func testRejectsInvalidUTF8InsteadOfSavingReplacementCharacters() {
+        let file = FileWrapper(regularFileWithContents: Data([0x61, 0xC3, 0x28]))
+        XCTAssertThrowsError(try MarkdownDocument(file: file)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadInapplicableStringEncoding)
         }
-        return self
+    }
+
+    func testRejectsDirectoriesAndAcceptsEmptyFiles() throws {
+        XCTAssertThrowsError(try MarkdownDocument(file: FileWrapper(directoryWithFileWrappers: [:])))
+        let empty = try MarkdownDocument(file: FileWrapper(regularFileWithContents: Data()))
+        XCTAssertEqual(empty.text, "")
+        XCTAssertEqual(empty.fileWrapper().regularFileContents, Data())
     }
 }
